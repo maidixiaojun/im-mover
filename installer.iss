@@ -95,7 +95,7 @@ begin
 end;
 
 { 从卸载注册表读已安装的本程序目录；没装过返回 ''。
-  注意：不能用 ExpandConstant('{app}') —— {app} 在 InitializeSetup
+  注意：不能用 ExpandConstant('app') —— app 常量在 InitializeSetup
   阶段还没初始化，展开它会直接报 Runtime error（见 2026-12-30 真机报错）。 }
 function GetInstalledDir: String;
 var
@@ -210,7 +210,7 @@ end;
   且与随包版本完全相同，才跳过。版本缺失、解析失败、版本不同，
   一律覆盖安装（安全默认值，绝不把“解析不出来”当成“相同，跳过”）。
   注意：这个函数只能在文件安装阶段调（通过 ShouldInstallDws），
-  不能在 InitializeSetup 里调——{app} 在那时还没初始化，展开它
+  不能在 InitializeSetup 里调——app 常量在那时还没初始化，展开它
   会报 "An attempt was made to expand the app constant before it
   was initialized"（2026-12-30 真机报错）。 }
 procedure ComputeSkipDwsCopy;
@@ -237,7 +237,7 @@ end;
 
 function ShouldInstallDws: Boolean;
 begin
-  { 第一次被问到时才计算，那时 {app} 已经初始化好了。 }
+  { 第一次被问到时才计算，那时 app 常量已经初始化好了。 }
   if not SkipDwsComputed then
     ComputeSkipDwsCopy();
   Result := not SkipDwsCopy;
@@ -253,11 +253,11 @@ var
 begin
   Result := True;
   InstalledVersion := GetInstalledVersion();
-  { 注意：这里不要调 ComputeSkipDwsCopy()，也不要展开 {app}。
-    {app} 在 InitializeSetup 阶段还没初始化，展开会直接报错
+  { 注意：这里不要调 ComputeSkipDwsCopy()，也不要展开 app 常量。
+    app 常量在 InitializeSetup 阶段还没初始化，展开会直接报错
     "An attempt was made to expand the app constant before it was
     initialized"，安装程序一打开就弹 Error。dws 的跳过判断改在
-    文件安装阶段由 ShouldInstallDws 懒计算，那时 {app} 已就绪。 }
+    文件安装阶段由 ShouldInstallDws 懒计算，那时 app 常量已就绪。 }
   if WizardSilent() then
   begin
     Log('Silent install, skipping reinstall prompts.');
@@ -265,7 +265,7 @@ begin
   end;
   if InstalledVersion = '' then
     Exit;
-  { 已装程序的路径从注册表的 InstallLocation 读，不用 {app}。
+  { 已装程序的路径从注册表的 InstallLocation 读，不用 app 常量。
     读不到安装目录时 InstalledExe 留空，“打开已装程序”分支会被跳过，
     安装继续（相当于修复安装），不猜路径。 }
   InstalledDir := GetInstalledDir();
