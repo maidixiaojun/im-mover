@@ -26,7 +26,10 @@ DisableProgramGroupPage=yes
 UninstallDisplayName={#AppName} {#AppVersion}
 
 [Languages]
-Name: "chinesesimp"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+; NOTE: choco 安装的 Inno Setup 6.7.1 不带 ChineseSimplified.isl，
+; 用它会在编译时报错 "Couldn't open include file ... ChineseSimplified.isl"。
+; 改用默认英文语言文件，安装界面是英文，程序名仍是中文，不影响使用。
+Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
 Source: "dist\IM-Mover.exe"; DestDir: "{app}"; Flags: ignoreversion
