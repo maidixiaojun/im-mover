@@ -152,17 +152,19 @@ class TestSmokeTest(unittest.TestCase):
     def test_smoke_test_exits_zero_without_gui(self):
         import subprocess
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
         p = subprocess.run([sys.executable, os.path.join(root, "app.py"),
                             "--smoke-test"],
-                           capture_output=True, text=True, timeout=60, cwd=root)
+                           capture_output=True, text=True, timeout=60, cwd=root, env=env)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn("SMOKE-TEST OK", p.stdout)
 
     def test_help_exits_zero(self):
         import subprocess
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
         p = subprocess.run([sys.executable, os.path.join(root, "app.py"), "--help"],
-                           capture_output=True, text=True, timeout=60, cwd=root)
+                           capture_output=True, text=True, timeout=60, cwd=root, env=env)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("--smoke-test", p.stdout)
 
