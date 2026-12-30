@@ -15,6 +15,7 @@ Linux 上点这些按钮会弹明确报错，不会静默失败。
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import tkinter as tk
@@ -35,15 +36,92 @@ def _ascii(s: str) -> str:
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from config import Config, load_config, save_config, validate  # noqa: E402
+from config import Config, default_config_path, load_config, save_config, validate  # noqa: E402
 from dws_sender import DwsSender, at_fallback_note  # noqa: E402
 from extractor import Extractor  # noqa: E402
 from recorder import StepRecorder, load_recording, new_step, save_recording, validate_step  # noqa: E402
 from replay import MockDriver, ReplayEngine  # noqa: E402
 from storage import (APP_LOG_PATH, RECORDING_PATH, RESULTS_PATH, SENT_LOG_PATH,  # noqa: E402
-                     append_log, ensure_dirs, read_jsonl, store_reference_video)
+                     append_log, bundled_path, ensure_dirs, read_jsonl, store_reference_video)
 
 ensure_dirs()
+
+
+def resolve_dws_path(candidates: list[str] | None = None) -> str:
+    """找出真正能用的 dws 可执行文件路径。
+
+    优先级（不要写死 C:\\Program Files 这类路径）：
+      1) 打包内自带的 dws.exe（PyInstaller onefile 的 _MEIPASS，开发态是 vendor/）；
+      2) exe 所在目录下的 dws.exe（安装包把 dws.exe 放在 IM-Mover.exe 旁边）；
+      3) PATH 里的 dws（shutil.which）；
+      4) 都找不到就回退到 "dws"，让调用方按 PATH 去找 / 报找不到的错。
+    candidates 供测试注入：按顺序返回第一个真实存在的文件，否则回退 "dws"。
+    """
+    if candidates is None:
+        cands: list[str] = []
+        bundled = bundled_path("dws.exe")
+        if os.path.exists(bundled):
+            cands.append(bundled)
+        exe_dir_dws = os.path.join(os.path.dirname(sys.executable), "dws.exe")
+        if os.path.exists(exe_dir_dws):
+            cands.append(exe_dir_dws)
+        which = shutil.which("dws")
+        if which:
+            cands.append(which)
+        candidates = cands
+    for c in candidates:
+        if c and os.path.exists(c):
+            return c
+    return "dws"
+
+
+def _backup_corrupt(path: str, exc: Exception) -> str:
+    """把损坏的文件备份成 <path>.bak，返回备份路径（备份失败返回 ''）。"""
+    bak = path + ".bak"
+    try:
+        shutil.copyfile(path, bak)
+        return bak
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def load_config_safe(path: str | None = None) -> tuple["Config", str]:
+    """启动时加载配置：文件损坏（JSON 坏 / 字段非法）时备份成 .bak，
+    返回默认配置和错误说明，不让程序在第一次打开就崩。"""
+    try:
+        return load_config(path), ""
+    except Exception as e:  # noqa: BLE001
+        p = path or default_config_path()
+        bak = _backup_corrupt(p, e) if os.path.exists(p) else ""
+        return Config(), f"配置文件损坏（{e}），已备份到 {bak or '（备份失败）'}，已用默认配置启动。"
+
+
+def load_recording_safe(path: str) -> tuple[list[dict], str]:
+    """启动时加载录制：文件损坏时备份成 .bak，返回空步骤和错误说明。"""
+    try:
+        return load_recording(path), ""
+    except Exception as e:  # noqa: BLE001
+        bak = _backup_corrupt(path, e) if os.path.exists(path) else ""
+        return [], f"录制文件损坏（{e}），已备份到 {bak or '（备份失败）'}，已用空步骤启动。"
+
+
+def check_imports() -> int:
+    """--check-imports：验证 Windows 专属依赖能 import，打印结果并返回退出码。
+    供 GitHub Actions 在打包出的 exe 上跑，避免自动录制第一次用时才发现缺模块。"""
+    mods = ["pynput.keyboard", "pynput.mouse", "pyautogui", "pyperclip"]
+    failed = 0
+    for name in mods:
+        try:
+            __import__(name)
+            print(f"{name}: OK")
+        except Exception as e:  # noqa: BLE001
+            print(f"{name}: FAILED: {e}")
+            failed += 1
+    if failed:
+        print(f"check-imports: {failed}/{len(mods)} failed")
+        return 1
+    print("check-imports: OK")
+    return 0
 
 
 def ask_startup_choice(root: tk.Tk) -> str:
@@ -67,12 +145,25 @@ class App(tk.Tk):
         super().__init__()
         self.title("IM 搬运工具 v0.1")
         self.geometry("860x620")
-        self.cfg: Config = load_config()
-        self.steps: list[dict] = load_recording(RECORDING_PATH)
+        self.cfg, cfg_err = load_config_safe()
+        self.steps, rec_err = load_recording_safe(RECORDING_PATH)
+        # dws 路径启动时自动解析：打包内自带 > 安装目录 > PATH。
+        # 解析到真实文件且和配置里不同时，写回配置并保存（不要写死路径）。
+        resolved_dws = resolve_dws_path()
+        if resolved_dws != self.cfg.dws_path and os.path.exists(resolved_dws):
+            self.cfg.dws_path = resolved_dws
+            save_config(self.cfg)
+        self._startup_warnings = [m for m in (cfg_err, rec_err) if m]
+        self._resolved_dws = resolved_dws
         self.recorder: StepRecorder | None = None
         self._build_ui()
         self._refresh_steps()
         self._refresh_log()
+        self.log(f"dws 路径：{resolved_dws}")
+        if self._startup_warnings:
+            for w in self._startup_warnings:
+                self.log(f"启动警告：{w}")
+            messagebox.showwarning("启动警告", "\n".join(self._startup_warnings))
         choice = ask_startup_choice(self)
         self.log(f"启动选择：{choice}")
         if choice == "上传参考视频":
@@ -359,35 +450,46 @@ class App(tk.Tk):
                            delay_max_ms=self.cfg.delay_max_ms, on_log=self.log)
         # @ 接线：先把手机号解析成 userId，再按配置里核实过的 @ 参数拼进去。
         # 未核实 @ 参数时明确警告：这次发送将不带 @，只发正文。
+        # dws 找不到 / 超时 / 登录失败时不要让异常在 tkinter 回调里静默崩掉，
+        # 要把实际用的 dws 路径告诉用户。
         extra_args = None
-        if self.cfg.at_phones:
-            user_ids = list(self.cfg.at_user_ids or [])
-            if not self.cfg.dry_run:
-                for phone in self.cfg.at_phones:
-                    uid = sender.resolve_phone(phone)
-                    if uid and uid not in user_ids:
-                        user_ids.append(uid)
-                if user_ids and user_ids != list(self.cfg.at_user_ids or []):
-                    self.cfg.at_user_ids = user_ids
-                    save_config(self.cfg)
-            if self.cfg.dws_extra_args:
-                joined = ",".join(user_ids)
-                extra_args = [a.replace("{user_ids}", joined).replace(
-                    "{phones}", ",".join(self.cfg.at_phones)) for a in self.cfg.dws_extra_args]
-                self.log(f"@ 参数已拼入：{extra_args}（userIds={joined or '未解析'}）")
-            else:
-                self.log("警告：填了 @ 手机号，但未在配置里填核实过的 @ 参数，"
-                         "本次发送将不带 @。请先跑 dws chat +send-to-group --help 核实参数名。")
-                messagebox.showwarning(
-                    "@ 未接通",
-                    "你填了 @ 手机号，但还没填核实过的 @ 参数（配置页“@ 参数”一栏）。\n"
-                    "这次发送将只发正文，不会真正 @ 到人。\n"
-                    "请先在命令行跑 dws chat +send-to-group --help 核实参数名，\n"
-                    "再填进配置页，例如：--at-users {user_ids}")
-        self.log(f"开始发送：共 {len(items)} 条，已发跳过 {len(sent_keys)} 条，dry_run={self.cfg.dry_run}")
-        stat = sender.send_batch(self.cfg.dingtalk_group, items,
-                                 extra_args=extra_args, already_sent_keys=sent_keys,
-                                 batch_size=self.cfg.batch_size)
+        try:
+            if self.cfg.at_phones:
+                user_ids = list(self.cfg.at_user_ids or [])
+                if not self.cfg.dry_run:
+                    for phone in self.cfg.at_phones:
+                        uid = sender.resolve_phone(phone)
+                        if uid and uid not in user_ids:
+                            user_ids.append(uid)
+                    if user_ids and user_ids != list(self.cfg.at_user_ids or []):
+                        self.cfg.at_user_ids = user_ids
+                        save_config(self.cfg)
+                if self.cfg.dws_extra_args:
+                    joined = ",".join(user_ids)
+                    extra_args = [a.replace("{user_ids}", joined).replace(
+                        "{phones}", ",".join(self.cfg.at_phones)) for a in self.cfg.dws_extra_args]
+                    self.log(f"@ 参数已拼入：{extra_args}（userIds={joined or '未解析'}）")
+                else:
+                    self.log("警告：填了 @ 手机号，但未在配置里填核实过的 @ 参数，"
+                             "本次发送将不带 @。请先跑 dws chat +send-to-group --help 核实参数名。")
+                    messagebox.showwarning(
+                        "@ 未接通",
+                        "你填了 @ 手机号，但还没填核实过的 @ 参数（配置页“@ 参数”一栏）。\n"
+                        "这次发送将只发正文，不会真正 @ 到人。\n"
+                        "请先在命令行跑 dws chat +send-to-group --help 核实参数名，\n"
+                        "再填进配置页，例如：--at-users {user_ids}")
+            self.log(f"开始发送：共 {len(items)} 条，已发跳过 {len(sent_keys)} 条，dry_run={self.cfg.dry_run}")
+            stat = sender.send_batch(self.cfg.dingtalk_group, items,
+                                     extra_args=extra_args, already_sent_keys=sent_keys,
+                                     batch_size=self.cfg.batch_size)
+        except (FileNotFoundError, OSError, subprocess.TimeoutExpired) as e:
+            msg = (f"发送失败：dws 调用出错（{e}）。\n"
+                   f"当前 dws 路径：{self.cfg.dws_path}\n"
+                   f"请先在安装目录跑 dws auth login 登录，或检查“配置”页的 dws 路径是否正确。")
+            self.log(msg)
+            self.run_status.config(text="发送失败：dws 调用出错，见日志。")
+            messagebox.showerror("发送失败", msg)
+            return
         # 把本次成功的结果写回 results.jsonl 的 sent 标记（仅非 dry-run）
         if not self.cfg.dry_run and stat["sent_keys"]:
             import json as _json
@@ -436,7 +538,15 @@ def smoke_test() -> int:
     from dws_sender import build_send_group_command
 
     print("IM-Mover smoke test")
-    cfg = load_config()
+    cfg, cfg_err = load_config_safe()
+    if cfg_err:
+        print(f"config warning: {_ascii(cfg_err)}")
+    # dws 路径启动时自动解析，解析到真实文件且和配置不同时写回配置。
+    resolved_dws = resolve_dws_path()
+    if resolved_dws != cfg.dws_path and os.path.exists(resolved_dws):
+        cfg.dws_path = resolved_dws
+        save_config(cfg)
+    print(f"dws resolved: {resolved_dws}")
     print(f"config loaded: im1_group={_ascii(cfg.im1_group_name)!r} "
           f"dingtalk_group={_ascii(cfg.dingtalk_group)!r} dry_run={cfg.dry_run}")
     errs = validate(cfg)
@@ -444,7 +554,9 @@ def smoke_test() -> int:
         print(f"config validation warnings (expected before first setup): {len(errs)}")
         for e in errs:
             print(f"  - {_ascii(e)}")
-    steps = load_recording(RECORDING_PATH)
+    steps, rec_err = load_recording_safe(RECORDING_PATH)
+    if rec_err:
+        print(f"recording warning: {_ascii(rec_err)}")
     print(f"recording loaded: {len(steps)} step(s) from {RECORDING_PATH}")
     cmd = build_send_group_command("smoke-test-group", "smoke-test",
                                    dws_path=cfg.dws_path)
@@ -454,14 +566,8 @@ def smoke_test() -> int:
     res = sender.send_one("smoke-test-group", "smoke-test")
     assert res.get("dry_run") is True, "dry-run send_one should not execute dws"
     print("dws dry-run send: OK (no real send)")
-    # 打包内是否带 dws.exe：PyInstaller onefile 解压到 sys._MEIPASS，开发态在 vendor/
-    candidates = []
-    if hasattr(sys, "_MEIPASS"):
-        candidates.append(os.path.join(sys._MEIPASS, "dws.exe"))
-    candidates.append(os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                   "vendor", "dws.exe"))
-    candidates.append(os.path.join(os.path.dirname(sys.executable), "dws.exe"))
-    found = next((p for p in candidates if os.path.exists(p)), None)
+    # 打包内是否带 dws.exe：直接用启动时的自动解析结果。
+    found = resolved_dws if os.path.exists(resolved_dws) else None
     print(f"bundled dws.exe: {found if found else 'NOT FOUND (see vendor/README.txt)'}")
     print("SMOKE-TEST OK")
     return 0
@@ -473,9 +579,13 @@ def main(argv: list[str] | None = None):
     parser = argparse.ArgumentParser(prog="IM-Mover", description="IM mover v0.1 (no GUI in smoke test)")
     parser.add_argument("--smoke-test", action="store_true",
                         help="Headless smoke test: load config/recording, build dws command (dry-run), no GUI")
+    parser.add_argument("--check-imports", action="store_true",
+                        help="Check Windows-only imports (pynput, pyautogui, pyperclip), no GUI")
     args = parser.parse_args(argv)
     if args.smoke_test:
         raise SystemExit(smoke_test())
+    if args.check_imports:
+        raise SystemExit(check_imports())
     app = App()
     app.mainloop()
 

@@ -43,7 +43,7 @@ if !ERRORLEVEL! EQU 0 (
   echo 检测到 conda。
   set /p CONDA_CHOICE=是否在新建的 conda 环境 im-mover (python=3.12) 里安装? (Y/N，直接回车=否):
   if /i "!CONDA_CHOICE!"=="Y" (
-    conda run -n im-mover python --version >nul 2>&1
+    conda env list | findstr /C:"im-mover" >nul 2>&1
     if !ERRORLEVEL! NEQ 0 (
       echo 正在创建 conda 环境 im-mover (python=3.12)...
       call conda create -n im-mover python=3.12 -y || (echo 创建 conda 环境失败 & pause & exit /b 1)
@@ -93,13 +93,16 @@ if !NEED_SIZE! GTR 0 (
 :after_deps
 
 REM ---- dws：已下载就一起打进去，没有就只打程序本体 ----
+REM hidden imports：pynput 的 Windows 后端打包时不会被静态分析发现，
+REM 不加的话自动录制在真机上第一次用就 ImportError。
+set HIDDEN=--hidden-import=pynput.keyboard --hidden-import=pynput.mouse --hidden-import=pynput.keyboard._win32 --hidden-import=pynput.mouse._win32
 if exist vendor\dws.exe (
   echo 检测到 vendor\dws.exe，将一并打包。
-  !PYEXE! -m PyInstaller --onefile --windowed --name IM-Mover --add-binary "vendor\dws.exe;." app.py
+  !PYEXE! -m PyInstaller --onefile --windowed --name IM-Mover %HIDDEN% --add-binary "vendor\dws.exe;." app.py
 ) else (
   echo 未检测到 vendor\dws.exe，将只打包程序本体；dws 需首次运行时另行安装。
   echo 手动下载步骤见 vendor\README.txt（v1.0.74，校验 SHA256）。
-  !PYEXE! -m PyInstaller --onefile --windowed --name IM-Mover app.py
+  !PYEXE! -m PyInstaller --onefile --windowed --name IM-Mover %HIDDEN% app.py
 )
 echo.
 echo 打包完成：dist\IM-Mover.exe

@@ -119,7 +119,15 @@ class DwsSender:
 
     @staticmethod
     def _default_runner(cmd: list[str]):
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        except FileNotFoundError as exc:
+            # dws 可执行文件不存在：不要让调用方只看到裸的 [WinError 2]。
+            # 把实际用的 dws 路径写进错误里，GUI 才能告诉用户去哪改路径 / 先登录。
+            raise OSError(
+                f"找不到 dws 可执行文件：{cmd[0]!r}。"
+                f"请检查配置里的 dws 路径，或先在安装目录跑 dws auth login。"
+            ) from exc
         return p.returncode, p.stdout, p.stderr
 
     def _sleep_with_jitter(self) -> None:

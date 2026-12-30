@@ -25,7 +25,19 @@ BUNDLED_DWS_VERSION = "1.0.74"
 _VERSION_RE = re.compile(r"\d+(?:\.\d+)*")
 # 至少带一个点的版本号才算数（如 1.0.74、4.10.0.84），避免把
 # "Python 3.12" 里的 3、或 "v1" 这种碎片当成版本号。
+# 优先匹配 'v' 开头的版本（如 "release 2.0, dws v1.0.74" 应取 1.0.74
+# 而不是 2.0），与 installer.iss 里的 ExtractVersionToken 保持一致。
+_V_VERSION_RE = re.compile(r"v(\d+\.\d+(?:\.\d+)*)")
 _FULL_VERSION_RE = re.compile(r"v?(\d+\.\d+(?:\.\d+)*)")
+
+
+def _find_version(s: str) -> str:
+    """找版本号：先找 'v' 开头的，没有再找第一个带点的数字串。"""
+    m = _V_VERSION_RE.search(str(s))
+    if m:
+        return m.group(1)
+    m = _FULL_VERSION_RE.search(str(s))
+    return m.group(1) if m else ""
 
 
 def parse_version(s: str) -> tuple[int, ...]:
@@ -37,10 +49,10 @@ def parse_version(s: str) -> tuple[int, ...]:
     """
     if not s:
         return ()
-    m = _FULL_VERSION_RE.search(str(s))
-    if not m:
+    v = _find_version(str(s))
+    if not v:
         return ()
-    return tuple(int(p) for p in m.group(1).split("."))
+    return tuple(int(p) for p in v.split("."))
 
 
 def is_same_version(a: str, b: str) -> bool:
@@ -60,8 +72,7 @@ def dws_version_from_output(text: str) -> str:
     """
     if not text:
         return ""
-    m = _FULL_VERSION_RE.search(str(text))
-    return m.group(1) if m else ""
+    return _find_version(str(text))
 
 
 def should_skip_dws(installed_version: str, bundled_version: str = BUNDLED_DWS_VERSION) -> bool:

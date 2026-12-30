@@ -20,12 +20,12 @@
 
 1. **视频不能自动生成自动化**。上传录像只是参考，回放靠的是你录下来的步骤清单。如果有人说“传个视频就能自动点”，那是假的。
 2. **IM1 的 GUI 提取很脆**。IM1 升级、换分辨率、改缩放比例，都可能让旧步骤失效，失效时就重新录制。聊天区是自绘界面时，剪贴板复制是主要手段，读不到控件文本是正常的。
-3. **@ 人在 v0.1 里尚未真正接通——这是最重要的一条。** 配置页填的 @ 手机号只做格式校验，发送代码目前没有自动把它解析成钉钉 userId，也没有把它拼进发送命令（`run_send` 没有传 `extra_args`）。主命令默认不带任何 @ 参数，代码里也没有编造 @ 参数。想让 @ 真正生效，必须先按下面“操作步骤”第 3 步，在真机上跑 `dws chat +send-to-group --help` 核实 @ 参数名，再由后续版本把参数接上。在此之前，**不要只在正文里写“@名字”假装 @ 到了**。
-4. **“连续 2 页无新条目自动停”在运行页回放里实际不会触发。** `extractor.py` 的连续空页计数只在 `add_page()` 里更新，而运行页回放用的是 `add_raw()` 逐条入库，只在 `scroll` 步骤处判断是否到底。所以录制时要把翻页步数录够，跑完以“提取完成：库内共 N 条”为准；想分多次提取也可以，已入库的条目会被去重跳过。
-5. **自动录制只记录鼠标点击。** 录制器的键盘监听目前不记录按键（见 `recorder.py`），输入文字、Ctrl+C 复制、滚动、等待需要在“录制”页手动添加 `type / hotkey / copy / scroll / wait` 步骤，或在录制后补录。每次点击后会自动补一个 500ms 的 `wait`。
-6. **模板图找图（`click_image`）需要 OpenCV，但 v0.1 的依赖里没有装它。** `click_image` 也不在“添加步骤”下拉框里，只能手动改 `recording.json` 才用得到。优先用固定坐标重录，不要依赖找图。
-7. **`batch_size`（每批条数）目前只做校验（>=1），发送时仍按 `results.jsonl` 全量逐条处理**，不会按这个数分批停下来。
-8. **数据目录的持久性尚未在真机上验证。** 安装脚本把 `data\*` 复制到安装目录的 `data` 文件夹，设计上配置、录制、结果、日志都在 `C:\Program Files\IM-Mover\data\` 下。但代码里的 data 路径是按程序文件所在目录解析的，在 PyInstaller 单文件（onefile）打包形态下，实际写入位置需要在真机上确认。**首次使用务必做“关闭重开，配置还在不在”的检查**（见步骤 5 的检查点）。如果重开后配置丢失，先不要投产，把现象记下来反馈。
+3. **@ 人：代码已接通，但参数名必须在真机上核实后才填。** 配置页填 @ 手机号，发送时会自动解析成钉钉 userId（`dws contact user search-mobile`），并按配置页“@ 参数”一栏填的、核实过的参数拼进发送命令（`run_send` 会把 `dws_extra_args` 传给 `send_batch`，`{user_ids}` 会被替换成解析出的 userId）。主命令默认不带任何 @ 参数，代码里也没有编造 @ 参数。想让 @ 真正生效，必须先按下面“操作步骤”第 3 步，在真机上跑 `dws chat +send-to-group --help` 核实 @ 参数名，再填进配置页，例如 `--at-users {user_ids}`。没填之前发送时会明确警告“本次不带 @”。在此之前，**不要只在正文里写“@名字”假装 @ 到了**。
+4. **“连续 2 页无新条目自动停”已接通。** 回放时每到 `scroll` 步骤会统计自上次翻页以来的新增条数，连续 2 页没有新条目就提前停止。录制时仍要把翻页步数录够，跑完以“提取完成：库内共 N 条”为准；想分多次提取也可以，已入库的条目会被去重跳过。
+5. **自动录制记录鼠标点击和 Ctrl/Alt 组合键。** 录制器的键盘监听会把 Ctrl+C / Ctrl+V 等组合键记成 hotkey 步骤；普通打字不录（拼不出完整文本），输入文字、滚动、等待需要在“录制”页手动添加 `type / scroll / wait` 步骤，或在录制后补录。每次点击后会自动补一个 500ms 的 `wait`。
+6. **模板图找图（`click_image`）需要 OpenCV，依赖里已补上。** `click_image` 不在“添加步骤”下拉框里，只能手动改 `recording.json` 才用得到。优先用固定坐标重录，不要依赖找图。
+7. **`batch_size`（每批条数）现在生效。** 发送时每发满这个数记一次批次日志，仍按 `results.jsonl` 逐条处理，不会按这个数分批停下来。
+8. **数据目录已改持久化，但首次使用仍要验证。** 配置、录制、结果、日志现在存在 `%APPDATA%\IM-Mover\data`（Windows），重装、卸载、重开都不会丢，安装脚本不写也不删这个目录。**首次使用务必做“关闭重开，配置还在不在”的检查**（见步骤 5 的检查点）。如果重开后配置丢失，先不要投产，把现象记下来反馈。
 9. **没有做 IM1 / 钉钉的端到端真机测试。** 云端只验证了构建、单元测试和冒烟测试（见“构建说明”），真实 IM1 客户端的登录与复制、真实钉钉组织的登录与群发、@ 参数的实际效果，只能在有企业 IM / 钉钉账号的 Windows 真机上验证。
 
 ## 操作步骤（详细版）
@@ -117,7 +117,7 @@ dws 的登录 token 存在本机，不能随安装包带走，换电脑要重新
 | 发送间隔下限 ms | 每发一条后最短等待毫秒数 | 默认 `2000`，整数 |
 | 发送间隔上限 ms | 每发一条后最长等待毫秒数 | 默认 `3000`，整数，必须 >= 下限 |
 | 每批条数 | batch_size | 默认 `20`，必须 >= 1；目前只做校验，发送时仍按 `results.jsonl` 全量逐条处理 |
-| dws 路径 | dws 可执行文件的位置 | 默认 `dws`；打包后安装目录下有 `dws.exe`。如果发送时报找不到 dws，把这里改成完整路径 `C:\Program Files\IM-Mover\dws.exe` 再保存 |
+| dws 路径 | dws 可执行文件的位置 | 启动时自动解析：打包内自带 > 安装目录 > PATH，找到真实文件就自动写回配置，不用手动填。发送时报找不到 dws，弹框里会直接写出当前用的 dws 路径，再按提示检查 / 先跑 `dws auth login` |
 | dry-run（勾选框） | 是否只打印命令、不真发钉钉 | 默认勾选。首次发送务必保持勾选，先看日志里的命令对不对 |
 
 保存后配置存在 `data/config.json`，按安装设计完整路径是 `C:\Program Files\IM-Mover\data\config.json`。
@@ -194,8 +194,12 @@ dws 的登录 token 存在本机，不能随安装包带走，换电脑要重新
   - 同版本（都是 0.1.0）：会弹框问你——点“是”就跳过安装，直接打开已安装的程序；点“否”就重新装一遍覆盖；点“取消”就什么也不做，直接退出。
   - 不同版本：会弹框警告“重新安装会覆盖旧版本”，点“是”覆盖，点“否”取消安装，旧版本继续能用。
   - 静默安装（`/VERYSILENT`）时不弹框，直接覆盖安装，因为静默调用方已经明确要求装。
-- **dws：** 安装时如果 `C:\Program Files\IM-Mover\dws.exe` 已存在，会先跑它报出的版本号和随包版本（v1.0.74）比对。版本相同就跳过，不重复复制；版本不同或缺失就替换成随包版本。dws 的登录状态不受影响（token 存在本机，不在安装包里）。
+- **dws：** 安装时如果 `C:\Program Files\IM-Mover\dws.exe` 已存在，会直接读它文件自带的版本信息（不执行它）和随包版本（v1.0.74）比对。版本相同就跳过，不重复复制；版本不同、没有版本信息或缺失就替换成随包版本。dws 的登录状态不受影响（token 存在本机，不在安装包里）。
+- **dws 路径启动时自动找，不用你手动填：** 程序打开时按顺序找 dws——先找打包内自带的 `dws.exe`，再找安装目录（`IM-Mover.exe` 旁边）下的 `dws.exe`，再找 PATH 里的 `dws`；找到真实文件且和配置里不同时，会自动写回配置并保存。以前“配置里的 dws 路径默认是 `dws`，不在 PATH 里就找不到”这个问题，现在启动时就自动解决了。
+- **安装完“现在运行”时以你本人身份启动：** 安装程序是提权（管理员）跑的，但勾选“现在运行”打开程序时，程序会以原来登录的普通用户身份启动（`runasoriginaluser`），不会把配置和 dws 的登录 token 写到管理员的 profile 里。
 - **配置、录制、结果重装后还在：** 它们存在 `%APPDATA%\IM-Mover\data`（配置 `config.json`、录制 `recording.json`、结果 `results.jsonl`、日志），安装和卸载都不会动这个目录，重装后打开程序，配置和录制都在。
+- **配置文件 / 录制文件损坏不再让程序打不开：** 启动时如果 `config.json` 或 `recording.json` 损坏（JSON 坏了、步骤非法），程序会把坏文件备份成同名的 `.bak`，弹框告诉你，然后用默认配置 / 空步骤启动，不会一打开就崩。修好坏文件后可以把 `.bak` 改回原名再打开。
+- **CI 里真的装了一遍安装包才放行：** GitHub Actions 构建时，在打出安装包后会真的在 Windows runner 上静默安装一次（`/VERYSILENT`），检查装好的 `IM-Mover.exe` 在不在、跑一遍冒烟测试，最后再静默卸载。2026-12-30 真机上报的“安装一打开就报 `expand the "app" constant`”就是这类问题，以后构建时就能提前发现，不用等到用户真机上才看到。
 - **conda 只和本地手动打包有关：** 如果你在自己电脑上用 `build_windows.bat` 打包，脚本会先问要不要新建/使用一个叫 `im-mover` 的 conda 环境（python=3.12），环境已存在就直接用，不重新创建；不想用就直接用当前 Python。安装包用户不需要管 conda。
 - **本地打包时依赖的跳过逻辑：** `build_windows.bat` 会先检查已装的包（pyautogui 0.9.54、pyperclip 1.11.0、pynput 1.8.2、opencv-python 4.10.0.84、pyinstaller 6.22.3），版本与 `requirements.txt` 钉死的一致就跳过安装；版本不同会问你要不要覆盖安装为钉死版本，拒绝的话会明确警告“版本不一致可能导致打包失败或程序无法使用”，然后停止构建，不会悄悄打出一个可能有问题的 exe。
 
@@ -210,9 +214,9 @@ dws 的登录 token 存在本机，不能随安装包带走，换电脑要重新
   4. 单元测试：`python -m unittest discover -s tests -v`；
   5. 下载 dws：从钉钉官方 Releases 下载 `dws-windows-amd64.zip`（v1.0.74，2026-12-23 发布），校验 ZIP SHA256 必须是 `b61268695ba8dd4876184a714916187dab6353853eb1ec0650a5ce89a1feff86`，不一致就直接失败；校验通过后解压到 `vendor\`，得到 `vendor\dws.exe`（解压后 SHA256 为 `1e6c9d372ea11d3bc7ef8af900d44e3c7fff86b9839d9a1469f0435c702427e3`，约 61 MB）；
   6. 检查 `vendor\dws.exe` 是否存在并跑 `.\vendor\dws.exe --help`（这一步失败不阻断构建）；
-  7. PyInstaller 打包：`pyinstaller --onefile --windowed --name IM-Mover --add-binary "vendor\dws.exe;." app.py`，产物 `dist\IM-Mover.exe`；
-  8. 冒烟测试：`dist\IM-Mover.exe --help` 和 `dist\IM-Mover.exe --smoke-test`（只加载配置/录制、构造 dws 命令做 dry-run，不真发、不开 GUI）；
-  9. `choco install innosetup` 装 Inno Setup，再用 ISCC 编译 `installer.iss`，产物 `dist\IM-Mover-Setup.exe`；
+  7. PyInstaller 打包：`pyinstaller --onefile --windowed --name IM-Mover --add-binary "vendor\dws.exe;." app.py`（另加 pynput Windows 后端的 `--hidden-import`，否则自动录制在真机上第一次用就 ImportError），产物 `dist\IM-Mover.exe`；
+  8. 冒烟测试：`dist\IM-Mover.exe --help`、`dist\IM-Mover.exe --smoke-test`（只加载配置/录制、构造 dws 命令做 dry-run，不真发、不开 GUI）和 `dist\IM-Mover.exe --check-imports`（验证 pynput / pyautogui / pyperclip 能正常 import）；
+  9. `choco install innosetup` 装 Inno Setup，再用 ISCC 编译 `installer.iss`，产物 `dist\IM-Mover-Setup.exe`；编好后在 runner 上真的静默安装一次（`/VERYSILENT`），检查装好的 exe、跑一遍冒烟测试、再静默卸载——这是 2026-12-30 真机安装报错后加的回归测试；
   10. 上传产物：`IM-Mover.exe` 即使前面失败也会尝试上传（`if: always()`）；安装包上传失败则整个构建失败。
 - **dws 不在仓库里提交。** 61 MB 的 `dws.exe` 已在提交 71fd57b 里从仓库删除，`.gitignore` 里有 `vendor/dws.exe`。仓库里只有 `vendor/dws-VERSION.txt`（版本号与 SHA256）和 `vendor/README.txt`（手动下载步骤）。安装包里的 `dws.exe` 是构建时现下载、现校验、现打包进去的，见上面第 5 步。本地 `vendor/dws.exe` 如果存在，只是之前下载的副本，不要把它当成“已提交”的证据。
 - **本次可下载的构建（运行 #10）：** 提交 2183dbe，2026-12-30 17:31 CST 手动触发，Success，总耗时 2 分 30 秒，产物 `IM-Mover-Setup.exe-windows`（59 MB）和 `IM-Mover.exe-windows`（38 MB）。下载地址见本文开头。
@@ -239,7 +243,7 @@ dws 的登录 token 存在本机，不能随安装包带走，换电脑要重新
 | exe 被杀毒软件拦截 / 报毒 | PyInstaller 打包的 exe 常被误报 | 把 `C:\Program Files\IM-Mover\` 加入杀毒软件白名单；只从本文开头的官方 Actions 产物页下载，不要用第三方来源 |
 | `dws auth login` 报权限 / 未授权 | 组织没开通 CLI Access，或扫码的账号不在该组织 | 找组织管理员在 open-dev.dingtalk.com 的 CLI Access Management 里开通，再重新跑 `dws auth login`；换电脑也要重新扫码 |
 | `.\dws.exe --help` 报找不到文件 | PowerShell 当前目录不对 | 先 `cd "C:\Program Files\IM-Mover"` 再跑 `.\dws.exe --help` |
-| 发送时报找不到 dws | 配置里的 dws 路径不对（默认是 `dws`，不在 PATH 里就找不到） | 在“配置”页把 dws 路径改成完整路径 `C:\Program Files\IM-Mover\dws.exe`，保存后重启程序 |
+| 发送时报找不到 dws | dws 不在启动时自动解析到的位置 | 弹框里会直接写出当前用的 dws 路径：先确认安装目录下有 `dws.exe`，再跑 `dws auth login` 登录；路径确实不对时，在“配置”页把 dws 路径改成完整路径 `C:\Program Files\IM-Mover\dws.exe`，保存后重启程序（重启时会自动重新解析） |
 | @ 没生效，群里只看到正文 | v0.1 的发送命令默认不带 @ 参数，配置里的 @ 手机号也没有拼进命令（见“已知限制”第 3 条） | 先跑 `.\dws.exe chat +send-to-group --help` 确认 @ 参数名，不要只在正文写“@名字”；无 @ 参数时改用 `dws api` 传 `atUsers`，以 `dws api --help` 和钉钉开放平台文档为准 |
 | 录制点不准 / 回放点错位置 | 坐标依赖分辨率和缩放；录制和回放时窗口位置、缩放比例变了 | 录制和回放用同一台电脑、同一分辨率、同一缩放比例，IM1 窗口放在同一位置；不行就重新录制；不要依赖模板图找图（需要 OpenCV，v0.1 没装） |
 | 点“开始自动录制”弹“未安装 pynput” | 自动录制依赖 pynput，不可用 | 改用“录制”页手动添加步骤（第 6 步第 4 条）；安装包里已包含 pynput 1.8.2，正常情况下不应出现 |
