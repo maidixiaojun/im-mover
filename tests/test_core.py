@@ -250,5 +250,74 @@ class TestSmokeTest(unittest.TestCase):
         self.assertIn("--smoke-test", p.stdout)
 
 
+class TestResolveDwsPath(unittest.TestCase):
+    def test_first_existing_candidate_wins(self):
+        from app import resolve_dws_path
+        with tempfile.TemporaryDirectory() as d:
+            fake = os.path.join(d, "dws.exe")
+            with open(fake, "w") as f:
+                f.write("fake")
+            missing = os.path.join(d, "nope", "dws.exe")
+            self.assertEqual(resolve_dws_path([missing, fake]), fake)
+
+    def test_no_existing_candidate_falls_back_to_dws(self):
+        from app import resolve_dws_path
+        self.assertEqual(resolve_dws_path(["/nonexistent/a/dws.exe"]), "dws")
+        self.assertEqual(resolve_dws_path([]), "dws")
+
+    def test_default_runner_missing_dws_raises_oserror_naming_path(self):
+        sender = DwsSender(dws_path="/nonexistent/dws-xyz", dry_run=False,
+                           delay_min_ms=0, delay_max_ms=0)
+        with self.assertRaises(OSError) as ctx:
+            sender._default_runner(["/nonexistent/dws-xyz", "--version"])
+        self.assertIn("/nonexistent/dws-xyz", str(ctx.exception))
+
+
+class TestCorruptStartupFiles(unittest.TestCase):
+    def test_corrupt_config_backed_up_and_default_returned(self):
+        from app import load_config_safe
+        with tempfile.TemporaryDirectory() as d:
+            bad = os.path.join(d, "config.json")
+            with open(bad, "w", encoding="utf-8") as f:
+                f.write("{not valid json!!!")
+            cfg, err = load_config_safe(bad)
+            self.assertEqual(cfg.im1_group_name, "")
+            self.assertTrue(os.path.exists(bad + ".bak"))
+            self.assertIn(".bak", err)
+
+    def test_corrupt_recording_backed_up_and_empty_returned(self):
+        from app import load_recording_safe
+        with tempfile.TemporaryDirectory() as d:
+            bad = os.path.join(d, "recording.json")
+            with open(bad, "w", encoding="utf-8") as f:
+                f.write('{"steps": [{"type": "teleport"}]}')
+            steps, err = load_recording_safe(bad)
+            self.assertEqual(steps, [])
+            self.assertTrue(os.path.exists(bad + ".bak"))
+            self.assertIn(".bak", err)
+
+    def test_valid_files_load_normally(self):
+        from app import load_config_safe, load_recording_safe
+        with tempfile.TemporaryDirectory() as d:
+            cfg_path = os.path.join(d, "config.json")
+            with open(cfg_path, "w", encoding="utf-8") as f:
+                json.dump({"im1_group_name": "群A", "dingtalk_group": "群B"}, f)
+            cfg, err = load_config_safe(cfg_path)
+            self.assertEqual(err, "")
+            self.assertEqual(cfg.im1_group_name, "群A")
+
+
+class TestVersionTokenVPreference(unittest.TestCase):
+    def test_v_token_preferred_over_earlier_plain_number(self):
+        # "release 2.0, dws v1.0.74" 应取 v 后面的 1.0.74，而不是 2.0；
+        # 与 installer.iss 的 ExtractVersionToken 保持一致。
+        self.assertEqual(dws_version_from_output("release 2.0, dws v1.0.74"), "1.0.74")
+        self.assertEqual(parse_version("release 2.0, dws v1.0.74"), (1, 0, 74))
+
+    def test_plain_version_still_works_without_v(self):
+        self.assertEqual(dws_version_from_output("dws version 1.0.74"), "1.0.74")
+        self.assertEqual(dws_version_from_output("1.0.74.0"), "1.0.74.0")
+
+
 if __name__ == "__main__":
     unittest.main()
