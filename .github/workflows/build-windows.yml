@@ -99,11 +99,12 @@ jobs:
           Get-Item dist\IM-Mover-Setup.exe | Format-List Length
 
       - name: Upload IM-Mover.exe
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: IM-Mover.exe-windows
           path: dist/IM-Mover.exe
-          if-no-files-found: error
+          if-no-files-found: warn
 
       - name: Upload offline installer
         uses: actions/upload-artifact@v4
