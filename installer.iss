@@ -1,4 +1,4 @@
-; IM 搬运工具 v0.1 — Inno Setup 离线安装脚本
+; IM 搬运工具 v0.2 — Inno Setup 离线安装脚本
 ; 在 GitHub Actions 的 Windows runner 上用 ISCC.exe 编译，不要在 Linux VM 上跑。
 ; 安装时不需要联网：IM-Mover.exe（含 Python 运行时与第三方包）与 dws.exe 都已随包附带，
 ; 安装程序只做复制文件 + 建快捷方式。首次使用仍需在钉钉侧跑 dws auth login 扫码，
@@ -18,7 +18,7 @@
 ; 重装和卸载都不会删用户的配置和结果。
 
 #define AppName "IM搬运工具"
-#define AppVersion "0.1.0"
+#define AppVersion "0.2.0"
 #define AppPublisher "IM-Mover"
 #define AppExeName "IM-Mover.exe"
 #define DwsVersion "1.0.74"
@@ -309,12 +309,9 @@ begin
   end
   else
   begin
-    Res := MsgBox(
-      '本机已安装 IM搬运工具 ' + InstalledVersion + '，本次安装包是 {#AppVersion}。' + #13#10#13#10 +
-      '点“是”：覆盖安装（旧版本会被新版本替换）。' + #13#10 +
-      '点“否”：取消安装，保留已安装的旧版本。',
-      mbConfirmation, MB_YESNO);
-    if Res = IDNO then
-      Result := False;
+    { 已装版本与本次安装包不同：直接覆盖升级，不再弹框确认。
+      用户数据在 %APPDATA%\IM-Mover\data，安装脚本不碰它；
+      dws.exe 仍按版本判断（同版本跳过复制）。 }
+    Log('Upgrading IM-Mover from ' + InstalledVersion + ' to {#AppVersion} (overwrite).');
   end;
 end;
