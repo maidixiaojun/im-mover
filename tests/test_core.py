@@ -148,6 +148,68 @@ class TestResume(unittest.TestCase):
         self.assertEqual(calls, [])
 
 
+from install_check import (check_package_versions,  # noqa: E402
+                           dws_version_from_output, is_same_version,
+                           parse_requirements, parse_version, should_skip_dws)
+
+
+class TestInstallCheck(unittest.TestCase):
+    def test_parse_version(self):
+        self.assertEqual(parse_version("dws version 1.0.74"), (1, 0, 74))
+        self.assertEqual(parse_version("v4.10.0.84"), (4, 10, 0, 84))
+        self.assertEqual(parse_version("1.0.74"), (1, 0, 74))
+        self.assertEqual(parse_version("no version here"), ())
+        self.assertEqual(parse_version(""), ())
+
+    def test_is_same_version(self):
+        self.assertTrue(is_same_version("1.0.74", "v1.0.74"))
+        self.assertFalse(is_same_version("1.0.74", "1.0.73"))
+        self.assertFalse(is_same_version("", "1.0.74"))
+        self.assertFalse(is_same_version("unknown", "1.0.74"))
+
+    def test_dws_version_from_output(self):
+        self.assertEqual(dws_version_from_output("dws version 1.0.74"), "1.0.74")
+        self.assertEqual(dws_version_from_output("1.0.74"), "1.0.74")
+        self.assertEqual(dws_version_from_output(""), "")
+        # 没有版本号就返回 ''，调用方按“不同版本，覆盖安装”处理
+        self.assertEqual(dws_version_from_output("dws cli"), "")
+
+    def test_should_skip_dws(self):
+        self.assertTrue(should_skip_dws("1.0.74", "1.0.74"))
+        self.assertTrue(should_skip_dws("v1.0.74", "1.0.74"))
+        self.assertFalse(should_skip_dws("1.0.73", "1.0.74"))  # 不同版本：覆盖
+        self.assertFalse(should_skip_dws("", "1.0.74"))        # 缺失：覆盖
+        self.assertFalse(should_skip_dws("unknown", "1.0.74"))  # 解析不出：覆盖
+
+    def test_check_package_versions_known_stdlib(self):
+        # sys 是标准库模块，不是发行包，importlib.metadata 查不到 -> missing
+        rows = check_package_versions({"sys": "3.12"})
+        self.assertEqual(rows[0][3], "missing")
+        # 一个肯定不存在的包
+        rows = check_package_versions({"definitely-not-a-real-package-xyz": "1.0"})
+        self.assertEqual(rows[0][3], "missing")
+        # pip 本身通常已安装：要求版本就是已装版本时应为 ok
+        import importlib.metadata as md
+        pip_ver = md.version("pip")
+        rows = check_package_versions({"pip": pip_ver})
+        self.assertEqual(rows[0][3], "ok")
+        self.assertEqual(rows[0][1], pip_ver)
+        # 要求一个不存在的版本时应为 mismatch
+        rows = check_package_versions({"pip": "0.0.0.0"})
+        self.assertEqual(rows[0][3], "mismatch")
+
+    def test_parse_requirements(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+            f.write("# 注释\npyautogui==0.9.54; sys_platform == \"win32\"\n"
+                    "pyperclip==1.11.0\n\n")
+            path = f.name
+        try:
+            reqs = parse_requirements(path)
+        finally:
+            os.unlink(path)
+        self.assertEqual(reqs, {"pyautogui": "0.9.54", "pyperclip": "1.11.0"})
+
+
 class TestSmokeTest(unittest.TestCase):
     def test_page_boundary_counts_empty_pages(self):
         with tempfile.TemporaryDirectory() as d:
