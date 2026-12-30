@@ -1,0 +1,110 @@
+name: Build Windows installer
+
+# 云端 Windows 构建：checkout -> Python 3.12 -> 单元测试 -> PyInstaller 打包
+# -> 冒烟测试 -> Inno Setup 打包 -> 上传 exe + 安装包。
+# 它只验证“能构建、测试通过、冒烟测试通过”，不验证真实 IM1 客户端、
+# 真实钉钉组织登录、@ 参数——那些只能在有企业 IM / 钉钉账号的真机上验证。
+# 触发：push 到 main / 手动 Run workflow。产物在 Actions 页下载。
+# 注意：本仓库根目录就是 im-mover（app.py、requirements.txt 都在根目录），
+# 所以工作流不设 working-directory，所有路径都是相对仓库根目录。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**.py'
+      - 'requirements.txt'
+      - 'installer.iss'
+      - 'build_windows.bat'
+      - '.github/workflows/build-windows.yml'
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller==6.22.3
+
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Download dws v1.0.74 (official release, verified by SHA256)
+        shell: pwsh
+        run: |
+          $zip = "dws-windows-amd64.zip"
+          $url = "https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/releases/download/v1.0.74/$zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne "b61268695ba8dd4876184a714916187dab6353853eb1ec0650a5ce89a1feff86") { throw "dws zip SHA256 mismatch: $hash" }
+          Expand-Archive $zip -DestinationPath vendor -Force
+          Get-FileHash vendor\dws.exe -Algorithm SHA256 | Format-List
+
+      - name: Check bundled dws.exe
+        shell: pwsh
+        run: |
+          if (Test-Path vendor\dws.exe) {
+            Write-Host "vendor\dws.exe found:"
+            (Get-Item vendor\dws.exe).Length
+            Get-FileHash vendor\dws.exe -Algorithm SHA256 | Format-List
+          } else {
+            Write-Host "WARNING: vendor\dws.exe missing; PyInstaller will build without bundled dws."
+          }
+
+      - name: Verify bundled dws.exe runs on Windows
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          if (Test-Path vendor\dws.exe) { .\vendor\dws.exe --help } else { Write-Host "dws.exe not bundled, skipping" }
+
+      - name: Build IM-Mover.exe with PyInstaller
+        shell: pwsh
+        run: |
+          if (Test-Path vendor\dws.exe) {
+            pyinstaller --onefile --windowed --name IM-Mover --add-binary "vendor\dws.exe;." app.py
+          } else {
+            pyinstaller --onefile --windowed --name IM-Mover app.py
+          }
+          Get-Item dist\IM-Mover.exe | Format-List Length
+
+      - name: Headless smoke test
+        run: |
+          dist\IM-Mover.exe --help
+          dist\IM-Mover.exe --smoke-test
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+
+      - name: Build offline installer with Inno Setup
+        shell: pwsh
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
+          Get-Item dist\IM-Mover-Setup.exe | Format-List Length
+
+      - name: Upload IM-Mover.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: IM-Mover.exe-windows
+          path: dist/IM-Mover.exe
+          if-no-files-found: error
+
+      - name: Upload offline installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: IM-Mover-Setup.exe-windows
+          path: dist/IM-Mover-Setup.exe
+          if-no-files-found: error
