@@ -1,0 +1,9 @@
+# IM 搬运工具 — 依赖（2026-12-30 钉死精确版本）
+# GUI 只用 Python 标准库 tkinter，不需要额外包。
+# 以下仅 Windows 真机回放/录制时需要；Linux 测试环境不需要装。
+# 版本均为 2026-12-30 在 PyPI 上查到的最新版，见 pip index versions 的输出。
+pyautogui==0.9.54; sys_platform == "win32"
+pyperclip==1.11.0; sys_platform == "win32"
+pynput==1.8.2; sys_platform == "win32"
+# 打包（仅 Windows 构建机 / GitHub Actions Windows runner 上装）：
+pyinstaller==6.22.3; sys_platform == "win32"
