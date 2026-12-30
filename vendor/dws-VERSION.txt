@@ -1,0 +1,13 @@
+dws (DingTalk Workspace CLI) — 官方 Windows amd64 二进制
+版本：v1.0.74（2026-12-23 发布，2026-12-30 钉住）
+来源：https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/releases/tag/v1.0.74
+下载文件：dws-windows-amd64.zip（26,762,396 字节）
+ZIP SHA256（官方 checksums.txt）：b61268695ba8dd4876184a714916187dab6353853eb1ec0650a5ce89a1feff86
+解压后 dws.exe SHA256：1e6c9d372ea11d3bc7ef8af900d44e3c7fff86b9839d9a1469f0435c702427e3
+解压后 dws.exe：PE32+ executable (console) x86-64, for MS Windows, 61 MB
+验证方式（Linux 上，未执行该 Windows 程序）：
+  sha256sum dws-windows-amd64.zip 与官方 checksums.txt 一致；
+  file dws.exe 显示 PE32+ x86-64。
+  未在 Linux 上运行 dws.exe；--help / --version 需在 Windows runner / 真机上验证。
+升级：不要直接换文件。先到上面 Releases 页确认新版本的 checksums.txt，
+再更新本文件和 README 里的版本号与 SHA256。
