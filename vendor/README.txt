@@ -1,7 +1,8 @@
-# vendor/dws.exe — 已内置（2026-12-30 钉住）
+# vendor/dws.exe — 不提交进仓库（61MB，见 .gitignore）
+# GitHub Actions 构建时从官方 Releases 下载 v1.0.74 并校验 SHA256 后再打包。
+# 本地手动打包时，把下载好的 dws.exe 放到本目录即可。
 # 版本：dws v1.0.74（Windows amd64）
 # 详情与 SHA256 见 vendor/dws-VERSION.txt。
-# build_windows.bat 与 GitHub Actions 工作流会在 vendor/dws.exe 存在时把它一起打进 IM-Mover.exe。
 #
 # 如果本目录没有 dws.exe（例如重新拉取仓库后未下载），手动下载步骤：
 #   1. 打开 https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/releases/tag/v1.0.74
