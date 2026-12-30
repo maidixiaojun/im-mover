@@ -129,7 +129,10 @@ end;
 { 跑已安装的 dws.exe --version，解析出版本号；跑不起来或解析不出来返回 ''。 }
 function GetInstalledDwsVersion(const DwsPath: String): String;
 var
-  TmpFile, Output, Cmd: String;
+  TmpFile, Cmd: String;
+  Output: AnsiString;  { LoadStringFromFile 要求第二个参数是 AnsiString，
+                         传 String 会报 Type mismatch（#17 失败原因） }
+  S: String;
   ResultCode: Integer;
 begin
   Result := '';
@@ -140,7 +143,10 @@ begin
   if Exec(ExpandConstant('{cmd}'), Cmd, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
   begin
     if LoadStringFromFile(TmpFile, Output) then
-      Result := ExtractVersionToken(Output);
+    begin
+      S := Output;  { AnsiString -> String 显式转换，避免参数类型不匹配 }
+      Result := ExtractVersionToken(S);
+    end;
   end;
   DeleteFile(TmpFile);
 end;
