@@ -20,6 +20,19 @@ import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+# Windows 控制台默认是 cp1252，打印中文会 UnicodeEncodeError 导致
+# --help / --smoke-test 在 Actions 上失败。尽早把 stdout/stderr
+# 重配为 UTF-8（失败则忽略），CLI 输出本身也只打 ASCII 安全内容。
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
+
+def _ascii(s: str) -> str:
+    return s.encode("ascii", "backslashreplace").decode("ascii")
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from config import Config, load_config, save_config, validate  # noqa: E402
@@ -390,13 +403,13 @@ def smoke_test() -> int:
 
     print("IM-Mover smoke test")
     cfg = load_config()
-    print(f"config loaded: im1_group={cfg.im1_group_name!r} "
-          f"dingtalk_group={cfg.dingtalk_group!r} dry_run={cfg.dry_run}")
+    print(f"config loaded: im1_group={_ascii(cfg.im1_group_name)!r} "
+          f"dingtalk_group={_ascii(cfg.dingtalk_group)!r} dry_run={cfg.dry_run}")
     errs = validate(cfg)
     if errs:
-        print("config validation warnings (expected before first setup):")
+        print(f"config validation warnings (expected before first setup): {len(errs)}")
         for e in errs:
-            print(f"  - {e}")
+            print(f"  - {_ascii(e)}")
     steps = load_recording(RECORDING_PATH)
     print(f"recording loaded: {len(steps)} step(s) from {RECORDING_PATH}")
     cmd = build_send_group_command("smoke-test-group", "smoke-test",
@@ -423,9 +436,9 @@ def smoke_test() -> int:
 def main(argv: list[str] | None = None):
     import argparse
 
-    parser = argparse.ArgumentParser(prog="IM-Mover", description="IM 搬运工具 v0.1")
+    parser = argparse.ArgumentParser(prog="IM-Mover", description="IM mover v0.1 (no GUI in smoke test)")
     parser.add_argument("--smoke-test", action="store_true",
-                        help="无界面冒烟测试：加载配置/录制、构造 dws 命令（dry-run），不打开 GUI")
+                        help="Headless smoke test: load config/recording, build dws command (dry-run), no GUI")
     args = parser.parse_args(argv)
     if args.smoke_test:
         raise SystemExit(smoke_test())
