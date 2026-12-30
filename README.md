@@ -186,6 +186,19 @@ dws 的登录 token 存在本机，不能随安装包带走，换电脑要重新
 - **参考视频更新了：** 在“录制”页重新上传，旧视频会被同名文件覆盖（不同名时会并存）。
 - **卸载：** 在 Windows 设置 → 应用里找到“IM搬运工具”卸载，或运行安装目录下的 `unins000.exe`。卸载不会删除你钉钉侧的授权，下次重装后仍需重新跑 `dws auth login`（token 存在本机，换电脑也要重登）。
 
+## 重复安装 / 已安装过怎么办
+
+先说一个容易误会的前提：**安装程序不装 Python。** `IM-Mover.exe` 是 PyInstaller 单文件程序，Python 3.12 和 pyautogui / pyperclip / pynput / opencv 都打在它里面，安装时不会在你的电脑上装 Python，也不会装任何类库，不会动你已有的 Python 或 conda 环境。重复安装也不会往系统里多装东西。
+
+- **重复运行安装包（反复人工测试时）：** 安装程序会先查本机已装的版本。
+  - 同版本（都是 0.1.0）：会弹框问你——点“是”就跳过安装，直接打开已安装的程序；点“否”就重新装一遍覆盖；点“取消”就什么也不做，直接退出。
+  - 不同版本：会弹框警告“重新安装会覆盖旧版本”，点“是”覆盖，点“否”取消安装，旧版本继续能用。
+  - 静默安装（`/VERYSILENT`）时不弹框，直接覆盖安装，因为静默调用方已经明确要求装。
+- **dws：** 安装时如果 `C:\Program Files\IM-Mover\dws.exe` 已存在，会先跑它报出的版本号和随包版本（v1.0.74）比对。版本相同就跳过，不重复复制；版本不同或缺失就替换成随包版本。dws 的登录状态不受影响（token 存在本机，不在安装包里）。
+- **配置、录制、结果重装后还在：** 它们存在 `%APPDATA%\IM-Mover\data`（配置 `config.json`、录制 `recording.json`、结果 `results.jsonl`、日志），安装和卸载都不会动这个目录，重装后打开程序，配置和录制都在。
+- **conda 只和本地手动打包有关：** 如果你在自己电脑上用 `build_windows.bat` 打包，脚本会先问要不要新建/使用一个叫 `im-mover` 的 conda 环境（python=3.12），环境已存在就直接用，不重新创建；不想用就直接用当前 Python。安装包用户不需要管 conda。
+- **本地打包时依赖的跳过逻辑：** `build_windows.bat` 会先检查已装的包（pyautogui 0.9.54、pyperclip 1.11.0、pynput 1.8.2、opencv-python 4.10.0.84、pyinstaller 6.22.3），版本与 `requirements.txt` 钉死的一致就跳过安装；版本不同会问你要不要覆盖安装为钉死版本，拒绝的话会明确警告“版本不一致可能导致打包失败或程序无法使用”，然后停止构建，不会悄悄打出一个可能有问题的 exe。
+
 ## 构建说明（这个安装包是怎么来的）
 
 - **仓库：** 私有仓库 https://github.com/maidixiaojun/im-mover ，根目录就是项目根目录（`app.py`、`requirements.txt` 都在根目录）。
@@ -213,7 +226,7 @@ dws 的登录 token 存在本机，不能随安装包带走，换电脑要重新
 - **云端验证了什么、没验证什么：**
   - 验证了：GitHub Actions 的 windows-latest runner 上，18 个单元测试通过、PyInstaller 能打出 `dist\IM-Mover.exe`、该 exe 的 `--help` 和 `--smoke-test` 能无界面跑通并返回 0、Inno Setup 能打出 `dist\IM-Mover-Setup.exe`、构建时下载的 `dws.exe` 在 Windows runner 上能跑 `--help`。
   - 没验证：真实 IM1 客户端的登录与复制、真实钉钉组织的登录与群发、@ 参数的实际效果、安装包在真实 Win 桌面上的双击安装与运行、数据目录在打包后 exe 上的持久性。这些只能在有企业 IM / 钉钉账号的 Windows 真机上验证。
-- **本地手动打包（备用，不推荐）：** 首选 GitHub Actions。只有在没有 GitHub 仓库时才用 `build_windows.bat`：在 Windows 上装 Python 3.12（勾选 Add to PATH），`pip install -r requirements.txt`，再 `pip install pyinstaller==6.22.3`，把 `dws.exe` 放到 `vendor\`（手动下载步骤见 `vendor/README.txt`），双击 `build_windows.bat`，产物在 `dist\IM-Mover.exe`；装 Inno Setup 后跑 `ISCC.exe installer.iss` 得到 `dist\IM-Mover-Setup.exe`。注意 `build_windows.bat` 里第 4 步写的“vendor\dws.exe 已内置”已过时，仓库里现在没有这个文件。
+- **本地手动打包（备用，不推荐）：** 首选 GitHub Actions。只有在没有 GitHub 仓库时才用 `build_windows.bat`：在 Windows 上装 Python 3.12（勾选 Add to PATH），把 `dws.exe` 放到 `vendor\`（手动下载步骤见 `vendor/README.txt`），双击 `build_windows.bat`，产物在 `dist\IM-Mover.exe`；装 Inno Setup 后跑 `ISCC.exe installer.iss` 得到 `dist\IM-Mover-Setup.exe`。`build_windows.bat` 会先检查依赖：已装包版本与 `requirements.txt` 钉死的一致就跳过安装，版本不同会问是否覆盖安装（拒绝则警告并停止构建）；有 conda 时会问是否新建/使用 `im-mover` 环境（python=3.12）。注意 `build_windows.bat` 里第 4 步写的“vendor\dws.exe 已内置”已过时，仓库里现在没有这个文件。
 
 ## 故障排查
 
@@ -249,6 +262,7 @@ replay.py         回放引擎；RealDriver（Windows）/ MockDriver（测试）
 extractor.py      剪贴板去重 + 写 results.jsonl + 翻页到底判断
 dws_sender.py     dws 命令构造、手机号解析 userId、dry-run/重试/断点续发
 storage.py        data/ 路径、jsonl、日志、参考视频存放
+install_check.py  版本比较、dws 版本解析、已装 Python 包检查（供 build_windows.bat 调用）
 build_windows.bat Windows 本地打包（备用；首选 GitHub Actions）
 installer.iss     Inno Setup 离线安装脚本（Windows runner 上编译出 IM-Mover-Setup.exe；安装界面英文）
 .github/workflows/build-windows.yml  云端 Windows 构建：测试 -> 下载并校验 dws -> 打包 -> 冒烟测试 -> 安装包 -> 上传产物
