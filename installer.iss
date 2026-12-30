@@ -35,6 +35,11 @@ OutputBaseFilename=IM-Mover-Setup
 Compression=lzma2
 SolidCompression=yes
 PrivilegesRequired=admin
+; 64 位安装模式：不加这一行，32 位安装程序在 64 位 Windows 上会把
+; {autopf} 解析成 C:\Program Files (x86)，程序就装到 x86 目录下，
+; 而不是 README 和测试里写的 C:\Program Files\IM-Mover。
+; 本程序和 dws.exe 都是 64 位的，所以用 64 位安装模式。
+ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
 DisableProgramGroupPage=yes
 UninstallDisplayName={#AppName} {#AppVersion}
