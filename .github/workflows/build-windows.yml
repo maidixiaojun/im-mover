@@ -73,13 +73,22 @@ jobs:
         run: |
           if (Test-Path vendor\dws.exe) { .\vendor\dws.exe --help } else { Write-Host "dws.exe not bundled, skipping" }
 
+      - name: Print bundled dws.exe version
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          if (Test-Path vendor\dws.exe) { .\vendor\dws.exe --version } else { Write-Host "dws.exe not bundled, skipping" }
+
       - name: Build IM-Mover.exe with PyInstaller
         shell: pwsh
         run: |
+          # hidden imports: pynput 的 Windows 后端在打包时不会被静态分析发现，
+          # 不加的话自动录制在真机上第一次用就 ImportError。
+          $hidden = "--hidden-import=pynput.keyboard --hidden-import=pynput.mouse --hidden-import=pynput.keyboard._win32 --hidden-import=pynput.mouse._win32"
           if (Test-Path vendor\dws.exe) {
-            pyinstaller --onefile --windowed --name IM-Mover --add-binary "vendor\dws.exe;." app.py
+            pyinstaller --onefile --windowed --name IM-Mover $hidden.Split(" ") --add-binary "vendor\dws.exe;." app.py
           } else {
-            pyinstaller --onefile --windowed --name IM-Mover app.py
+            pyinstaller --onefile --windowed --name IM-Mover $hidden.Split(" ") app.py
           }
           Get-Item dist\IM-Mover.exe | Format-List Length
 
@@ -87,6 +96,9 @@ jobs:
         run: |
           dist\IM-Mover.exe --help
           dist\IM-Mover.exe --smoke-test
+
+      - name: Check Windows-only imports in packaged exe
+        run: dist\IM-Mover.exe --check-imports
 
       - name: Install Inno Setup
         shell: pwsh
@@ -97,6 +109,25 @@ jobs:
         run: |
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
           Get-Item dist\IM-Mover-Setup.exe | Format-List Length
+
+      - name: Silent install regression test
+        # 这一步就是用来抓 2026-12-30 真机上报的“安装一打开就报错”这类问题：
+        # 静默安装一次已打好的安装包，再跑装好的 exe 的冒烟测试，最后静默卸载。
+        # 如果 installer.iss 里在 InitializeSetup 阶段展开了未初始化的 {app}，
+        # 这里会直接失败，而不是等到用户真机上才发现。
+        shell: pwsh
+        run: |
+          $installDir = Join-Path ${env:ProgramFiles} "IM-Mover"
+          Start-Process dist\IM-Mover-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait
+          $installedExe = Join-Path $installDir "IM-Mover.exe"
+          if (-not (Test-Path $installedExe)) { throw "installed IM-Mover.exe not found at $installedExe" }
+          & $installedExe --smoke-test
+          $uninstaller = Join-Path $installDir "unins000.exe"
+          if (Test-Path $uninstaller) {
+            Start-Process $uninstaller -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait
+          } else {
+            Write-Host "WARNING: uninstaller not found at $uninstaller"
+          }
 
       - name: Upload IM-Mover.exe
         if: always()
