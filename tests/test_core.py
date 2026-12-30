@@ -149,6 +149,25 @@ class TestResume(unittest.TestCase):
 
 
 class TestSmokeTest(unittest.TestCase):
+    def test_page_boundary_counts_empty_pages(self):
+        with tempfile.TemporaryDirectory() as d:
+            ex = Extractor(os.path.join(d, "r.jsonl"))
+            ex.add_raw("A 2026-12-30 10:00\nfirst")
+            self.assertEqual(ex.note_page_boundary(), 1)
+            self.assertFalse(ex.is_finished())
+            ex.add_raw("A 2026-12-30 10:00\nfirst")  # duplicate
+            self.assertEqual(ex.note_page_boundary(), 0)
+            self.assertFalse(ex.is_finished())
+            self.assertEqual(ex.note_page_boundary(), 0)
+            self.assertTrue(ex.is_finished())
+
+    def test_extra_args_placeholder(self):
+        cmd = build_send_group_command("g", "hi", extra_args=["--at-users", "{user_ids}"])
+        self.assertIn("{user_ids}", cmd)
+
+    def test_data_dir_not_meipass(self):
+        from storage import DATA_DIR
+        self.assertNotIn("_MEIPASS", DATA_DIR)
     def test_smoke_test_exits_zero_without_gui(self):
         import subprocess
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
