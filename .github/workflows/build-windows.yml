@@ -117,10 +117,21 @@ jobs:
         # 这里会直接失败，而不是等到用户真机上才发现。
         shell: pwsh
         run: |
-          $installDir = Join-Path ${env:ProgramFiles} "IM-Mover"
-          Start-Process dist\IM-Mover-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait
+          # 安装目录：优先 C:\Program Files（64 位模式），
+          # 兼容旧安装包可能装到的 C:\Program Files (x86)。
+          $candidates = @(
+            (Join-Path ${env:ProgramFiles} "IM-Mover"),
+            (Join-Path ${env:ProgramFiles(x86)} "IM-Mover")
+          )
+          $proc = Start-Process dist\IM-Mover-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "silent install failed, exit code $($proc.ExitCode)" }
+          $installDir = $candidates | Where-Object { Test-Path (Join-Path $_ "IM-Mover.exe") } | Select-Object -First 1
+          if (-not $installDir) {
+            Get-ChildItem $candidates -ErrorAction SilentlyContinue | Format-List FullName
+            throw "installed IM-Mover.exe not found in any of: $($candidates -join ', ')"
+          }
+          Write-Host "installed at: $installDir"
           $installedExe = Join-Path $installDir "IM-Mover.exe"
-          if (-not (Test-Path $installedExe)) { throw "installed IM-Mover.exe not found at $installedExe" }
           & $installedExe --smoke-test
           $uninstaller = Join-Path $installDir "unins000.exe"
           if (Test-Path $uninstaller) {
