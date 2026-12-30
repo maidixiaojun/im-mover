@@ -1,6 +1,6 @@
 @echo off
 REM ============================================================
-REM IM 搬运工具 v0.1 — Windows 打包脚本（本地备用）
+REM IM 搬运工具 v0.2 — Windows 打包脚本（本地备用）
 REM 首选构建方式是 GitHub Actions（.github/workflows/build-windows.yml），
 REM 它在云端 Windows runner 上自动完成：测试 -> PyInstaller -> 冒烟测试
 REM -> Inno Setup 安装包 -> 上传产物。本脚本只在没有 GitHub 仓库时用。
