@@ -1,0 +1,171 @@
+"""测试：去重、配置校验、dws 命令构造、步骤解析、断点续发。
+
+用标准库 unittest，不依赖 pytest，可在 Linux 上跑：
+    python -m unittest discover -s tests -v
+"""
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from config import Config, validate  # noqa: E402
+from dws_sender import (build_resolve_phone_command,  # noqa: E402
+                        build_send_group_command, parse_resolve_phone,
+                        parse_send_result, DwsSender)
+from extractor import Extractor, dedup_key, parse_clipboard  # noqa: E402
+from recorder import new_step, parse_steps  # noqa: E402
+from replay import MockDriver, ReplayEngine  # noqa: E402
+
+
+class TestDedup(unittest.TestCase):
+    def test_same_text_dedups(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "results.jsonl")
+            ex = Extractor(p)
+            self.assertTrue(ex.add_raw("张三 2026-12-30 10:00\n你好"))
+            self.assertFalse(ex.add_raw("张三 2026-12-30 10:00\n你好"))  # 重复
+            self.assertTrue(ex.add_raw("张三 2026-12-30 10:01\n你好"))   # 时间不同=新
+            self.assertEqual(len(ex.seen), 2)
+
+    def test_blank_ignored(self):
+        with tempfile.TemporaryDirectory() as d:
+            ex = Extractor(os.path.join(d, "r.jsonl"))
+            self.assertFalse(ex.add_raw("   "))
+            self.assertEqual(len(ex.seen), 0)
+
+    def test_pagination_end_after_two_empty_pages(self):
+        with tempfile.TemporaryDirectory() as d:
+            ex = Extractor(os.path.join(d, "r.jsonl"))
+            ex.add_raw("A 2026-12-30 10:00\n第一条")
+            self.assertEqual(ex.add_page(["A 2026-12-30 10:00\n第一条"]), 0)
+            self.assertFalse(ex.is_finished())
+            self.assertEqual(ex.add_page(["A 2026-12-30 10:00\n第一条"]), 0)
+            self.assertTrue(ex.is_finished())
+
+    def test_parse_clipboard(self):
+        row = parse_clipboard("李四 2026-12-30 09:30\nhello world")
+        self.assertEqual(row["sender"], "李四")
+        self.assertEqual(row["text"], "hello world")
+        row2 = parse_clipboard("只有正文没有头")
+        self.assertEqual(row2["text"], "只有正文没有头")
+
+    def test_dedup_key_stable(self):
+        self.assertEqual(dedup_key("t", "s", "x" * 300), dedup_key("t", "s", "x" * 300))
+
+
+class TestConfig(unittest.TestCase):
+    def test_valid(self):
+        cfg = Config(im1_group_name="群A", dingtalk_group="群B",
+                     at_phones=["13800000000"], delay_min_ms=2000, delay_max_ms=3000)
+        self.assertEqual(validate(cfg), [])
+
+    def test_invalid(self):
+        cfg = Config(at_phones=["abc"], search_date_from="2026/01/01",
+                     delay_min_ms=5000, delay_max_ms=1000, batch_size=0)
+        errs = validate(cfg)
+        self.assertTrue(any("手机号" in e for e in errs))
+        self.assertTrue(any("日期" in e for e in errs))
+        self.assertTrue(any("延迟" in e for e in errs))
+        self.assertTrue(any("batch_size" in e for e in errs))
+
+
+class TestDwsCommand(unittest.TestCase):
+    def test_primary_command_has_no_invented_at_flag(self):
+        cmd = build_send_group_command("钉钉群", "hello")
+        self.assertEqual(cmd, ["dws", "chat", "+send-to-group", "--group", "钉钉群",
+                               "--content", "hello", "--yes", "--format", "json"])
+        # 主命令默认不带任何 @ 参数
+        self.assertNotIn("--at-users", cmd)
+        self.assertNotIn("--at-user-ids", cmd)
+
+    def test_resolve_phone_command(self):
+        cmd = build_resolve_phone_command("13800000000")
+        self.assertEqual(cmd, ["dws", "contact", "user", "search-mobile",
+                               "--mobile", "13800000000", "--format", "json"])
+
+    def test_parse_send_result(self):
+        ok = parse_send_result(json.dumps({"sendStatus": "SUCCESS", "openTaskId": "t1",
+                                          "openMessageId": "m1"}))
+        self.assertTrue(ok["success"])
+        self.assertEqual(ok["open_task_id"], "t1")
+        bad = parse_send_result("not json")
+        self.assertFalse(bad["success"])
+
+    def test_parse_resolve_phone(self):
+        self.assertEqual(parse_resolve_phone(json.dumps({"userId": "manager4220"})), "manager4220")
+        self.assertEqual(parse_resolve_phone("[]"), "")
+
+
+class TestSteps(unittest.TestCase):
+    def test_valid_steps(self):
+        steps = parse_steps([new_step("click", x=10, y=20), new_step("wait", wait_ms=500)])
+        self.assertEqual(len(steps), 2)
+
+    def test_invalid_step_rejected(self):
+        with self.assertRaises(ValueError):
+            parse_steps([{"type": "click", "x": 10}])  # 缺 y
+        with self.assertRaises(ValueError):
+            parse_steps([{"type": "teleport"}])
+
+    def test_replay_mock_driver(self):
+        driver = MockDriver()
+        engine = ReplayEngine(driver)
+        n = engine.run([new_step("click", x=1, y=2), new_step("type", text="hi"),
+                        new_step("hotkey", keys=["ctrl", "c"]), new_step("wait", wait_ms=100)])
+        self.assertEqual(n, 4)
+        self.assertEqual(driver.actions[0], ("click", 1, 2))
+        self.assertEqual(driver.actions[1], ("type", "hi"))
+
+
+class TestResume(unittest.TestCase):
+    def test_send_batch_skips_already_sent_and_dry_run(self):
+        calls = []
+
+        def fake_runner(cmd):
+            calls.append(cmd)
+            return 0, json.dumps({"sendStatus": "SUCCESS", "openTaskId": "t"}), ""
+
+        sender = DwsSender(dry_run=False, delay_min_ms=0, delay_max_ms=0, runner=fake_runner)
+        items = [{"key": "k1", "text": "a"}, {"key": "k2", "text": "b"}, {"key": "k3", "text": "c"}]
+        stat = sender.send_batch("群", items, already_sent_keys={"k1"})
+        self.assertEqual(stat["skipped"], 1)
+        self.assertEqual(stat["ok"], 2)
+        self.assertEqual(len(calls), 2)  # 只发了 k2/k3
+
+    def test_dry_run_sends_nothing(self):
+        calls = []
+
+        def fake_runner(cmd):
+            calls.append(cmd)
+            return 0, "{}", ""
+
+        sender = DwsSender(dry_run=True, delay_min_ms=0, delay_max_ms=0, runner=fake_runner)
+        stat = sender.send_batch("群", [{"key": "k1", "text": "a"}])
+        self.assertEqual(stat["ok"], 1)
+        self.assertEqual(calls, [])
+
+
+class TestSmokeTest(unittest.TestCase):
+    def test_smoke_test_exits_zero_without_gui(self):
+        import subprocess
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        p = subprocess.run([sys.executable, os.path.join(root, "app.py"),
+                            "--smoke-test"],
+                           capture_output=True, text=True, timeout=60, cwd=root)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("SMOKE-TEST OK", p.stdout)
+
+    def test_help_exits_zero(self):
+        import subprocess
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        p = subprocess.run([sys.executable, os.path.join(root, "app.py"), "--help"],
+                           capture_output=True, text=True, timeout=60, cwd=root)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("--smoke-test", p.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
