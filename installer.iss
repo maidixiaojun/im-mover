@@ -201,8 +201,10 @@ begin
   Result := '';
   if not FileExists(DwsPath) then
     Exit;
-  Ver := GetVersionNumbersString(DwsPath);
-  if Ver <> '' then
+  { GetVersionNumbersString 是 (文件名, var 版本字符串) -> Boolean，
+    不是返回 String 的单参数函数；之前写成单参数会报 Invalid number
+    of parameters（#25 失败原因）。 }
+  if GetVersionNumbersString(DwsPath, Ver) then
     Result := ExtractVersionToken(Ver);
 end;
 
