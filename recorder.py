@@ -120,11 +120,45 @@ class StepRecorder:
                 self.steps.append(new_step("click", x=int(x), y=int(y)))
 
         def on_press(key):
-            # 只记录功能键组合的思路太复杂，v0.1 只记点击 + 手动补 type/hotkey。
+            # 记录 Ctrl/Alt 组合键（如 Ctrl+C 复制、Ctrl+V 粘贴）为 hotkey 步骤。
+            # 普通打字不录（键盘监听拿到的是单个按键，拼不出完整文本），
+            # 打字请在 GUI 里手动添加 type 步骤。
+            try:
+                from pynput.keyboard import Key
+            except Exception:
+                return None
+            name = getattr(key, "char", None) or str(key).replace("Key.", "")
+            mods = []
+            if self._ctrl:
+                mods.append("ctrl")
+            if self._alt:
+                mods.append("alt")
+            if name in ("ctrl_l", "ctrl_r", "alt_l", "alt_r", "shift"):
+                if "ctrl" in name:
+                    self._ctrl = True
+                if "alt" in name:
+                    self._alt = True
+                return None
+            if mods and self._running:
+                self.steps.append(new_step("hotkey", keys=mods + [name.lower()]))
             return None
 
+        def on_release(key):
+            try:
+                from pynput.keyboard import Key  # noqa: F401
+            except Exception:
+                return None
+            name = str(key).replace("Key.", "")
+            if "ctrl" in name:
+                self._ctrl = False
+            if "alt" in name:
+                self._alt = False
+            return None
+
+        self._ctrl = False
+        self._alt = False
         ml = mouse.Listener(on_click=on_click)
-        kl = keyboard.Listener(on_press=on_press)
+        kl = keyboard.Listener(on_press=on_press, on_release=on_release)
         ml.start()
         kl.start()
         self._listeners = [ml, kl]

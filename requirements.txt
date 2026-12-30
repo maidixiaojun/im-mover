@@ -5,5 +5,7 @@
 pyautogui==0.9.54; sys_platform == "win32"
 pyperclip==1.11.0; sys_platform == "win32"
 pynput==1.8.2; sys_platform == "win32"
+# click_image 用 pyautogui 的 confidence 找图时需要 OpenCV，否则会报错。
+opencv-python==4.10.0.84; sys_platform == "win32"
 # 打包（仅 Windows 构建机 / GitHub Actions Windows runner 上装）：
 pyinstaller==6.22.3; sys_platform == "win32"

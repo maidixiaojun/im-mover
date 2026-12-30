@@ -156,16 +156,16 @@ class DwsSender:
         return last
 
     def send_batch(self, group: str, items: list[dict], extra_args=None,
-                   already_sent_keys: set | None = None) -> dict:
+                   already_sent_keys: set | None = None, batch_size: int = 20) -> dict:
         """items 是 results.jsonl 的行，每行含 key/text。返回统计。
 
         already_sent_keys：已发过的 key（从 sent.log / results.jsonl 的 sent 字段恢复），
-        跳过这些，实现断点续发。
+        跳过这些，实现断点续发。batch_size：每发满这么多条记一次批次日志。
         """
         sent_keys = set(already_sent_keys or set())
         ok = skipped = failed = 0
         results: list[dict] = []
-        for item in items:
+        for idx, item in enumerate(items):
             key = item.get("key", "")
             if key and key in sent_keys:
                 skipped += 1
@@ -178,6 +178,8 @@ class DwsSender:
                     sent_keys.add(key)
             else:
                 failed += 1
+            if batch_size and batch_size > 0 and (ok + failed) % batch_size == 0:
+                self._log(f"已处理一批（{batch_size} 条）：成功 {ok} / 失败 {failed}")
             self._sleep_with_jitter()
         return {"ok": ok, "skipped": skipped, "failed": failed,
                 "sent_keys": sent_keys, "results": results}

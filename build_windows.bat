@@ -9,8 +9,8 @@ REM 步骤：
 REM   1. 安装 Python 3.12（勾选 Add to PATH）
 REM   2. pip install -r requirements.txt
 REM   3. pip install pyinstaller==6.22.3
-REM   4. vendor\dws.exe 已内置（v1.0.74，见 vendor\dws-VERSION.txt），
-REM      打包时会一起打进去；若缺失，程序首次运行时会提示安装。
+REM   4. vendor\dws.exe 不提交进仓库。本地打包前先按 vendor\README.txt
+REM      手动下载 v1.0.74 放到 vendor\dws.exe；GitHub Actions 会自动下载校验。
 REM   5. 双击运行本脚本，产物在 dist\IM-Mover.exe
 REM   6. （可选）装 Inno Setup 后跑 ISCC.exe installer.iss，
 REM      得到离线安装包 dist\IM-Mover-Setup.exe
