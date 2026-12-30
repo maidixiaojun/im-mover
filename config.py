@@ -43,6 +43,15 @@ class Config:
     reference_video_path: str = ""  # data/recordings/ 下的参考视频
     dws_path: str = "dws"           # dws 可执行文件，Windows 打包后为同目录 dws.exe
     dry_run: bool = True            # 默认 dry-run：只打印命令，不真发
+    # ---- v0.2 新增 ----
+    send_mode: str = "manual"       # manual 手动（默认）/ auto 自动
+    schedule_interval_minutes: int = 5   # 定时器间隔（分钟），默认 5；0 = 不自动定时
+    history_retention_days: int = 90     # 历史库保留天数；0 = 永久保留
+    alert_retention_days: int = 30       # 告警保留天数；0 = 永久保留
+    copy_wait_ms: int = 500         # 每次 Ctrl+C 后等待再读剪贴板的毫秒数
+    timer_running: bool = False     # 定时器是否在运行；重开后自动恢复
+    last_run_summary: str = ""      # 最近一轮的汇总文案（首页状态卡用）
+    wizard_done: list = field(default_factory=list)  # 首次向导已完成的步骤编号
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -70,20 +79,42 @@ def save_config(cfg: Config, path: str | None = None) -> str:
 
 
 def validate(cfg: Config) -> list[str]:
-    """返回错误信息列表；空列表 = 通过。"""
+    """返回错误信息列表；空列表 = 通过。文案用大白话，不贴字段名。
+
+    注意：IM1 专属字段（置顶群名/指定人员）不在这里校验——练习模式下
+    它们可以留空；正式提取前由 validate_im1() 校验。
+    """
     errors: list[str] = []
-    if not cfg.im1_group_name.strip():
-        errors.append("IM1 置顶群名未填")
     if not cfg.dingtalk_group.strip():
-        errors.append("钉钉群名未填")
+        errors.append("钉钉群名还没填，填上才能发")
     for phone in cfg.at_phones:
         if not re.fullmatch(r"\+?\d{7,15}", str(phone).strip()):
-            errors.append(f"@ 手机号格式不对：{phone}")
+            errors.append(f"@ 的手机号格式不对：{phone}（手机号应该是 7~15 位数字）")
     for label, value in (("开始日期", cfg.search_date_from), ("结束日期", cfg.search_date_to)):
         if value and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value.strip()):
-            errors.append(f"{label}应为 YYYY-MM-DD：{value}")
+            errors.append(f"{label}应写成 2026-01-01 这样：{value}")
     if cfg.delay_min_ms < 0 or cfg.delay_max_ms < cfg.delay_min_ms:
-        errors.append("延迟范围不对：delay_min_ms 应 >=0 且 <= delay_max_ms")
+        errors.append("发送间隔（延迟）不对：下限应 >=0 且 <= 上限")
     if cfg.batch_size < 1:
-        errors.append("batch_size 应 >= 1")
+        errors.append("每批条数（batch_size）应 >= 1")
+    if cfg.send_mode not in ("manual", "auto"):
+        errors.append("发送方式只能是手动或自动")
+    if cfg.schedule_interval_minutes < 0 or cfg.schedule_interval_minutes > 1440:
+        errors.append("多久跑一次应填 0~1440 分钟（0 = 不自动跑）")
+    if cfg.history_retention_days < 0:
+        errors.append("历史记录保留天数不能是负数（填 0 表示一直保留）")
+    if cfg.alert_retention_days < 0:
+        errors.append("告警保留天数不能是负数（填 0 表示一直保留）")
+    if cfg.copy_wait_ms < 0:
+        errors.append("复制后等待时间不能是负数")
+    return errors
+
+
+def validate_im1(cfg: Config) -> list[str]:
+    """正式提取前的校验：IM1 置顶群名与搜索指定人员必填。"""
+    errors: list[str] = []
+    if not cfg.im1_group_name.strip():
+        errors.append("正式提取要先填 IM1 置顶群名")
+    if not cfg.search_person.strip():
+        errors.append("正式提取要先填搜索指定人员")
     return errors
