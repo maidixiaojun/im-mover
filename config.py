@@ -10,8 +10,11 @@ import re
 from dataclasses import asdict, dataclass, field
 
 
+from storage import CONFIG_PATH  # noqa: E402
+
+
 def default_config_path() -> str:
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "config.json")
+    return CONFIG_PATH
 
 
 @dataclass
@@ -27,6 +30,10 @@ class Config:
     dingtalk_group: str = ""        # 钉钉置顶群名
     at_phones: list = field(default_factory=list)  # 要 @ 的人手机号，可多个
     at_user_ids: list = field(default_factory=list)  # 已解析出的钉钉 userId（可选）
+    # @ 参数：必须在真机上跑 `dws chat +send-to-group --help` 核实后才填。
+    # 例如核实后是 --at-users，则填 ["--at-users", "{user_ids}"]，
+    # {user_ids} 会被替换成逗号分隔的 userId。未核实前留空，发送时不带 @。
+    dws_extra_args: list = field(default_factory=list)
     # 运行参数
     delay_min_ms: int = 2000
     delay_max_ms: int = 3000

@@ -1,19 +1,48 @@
-"""存储：results.jsonl / 日志 / 录制文件路径。只用标准库。"""
+"""存储：results.jsonl / 日志 / 录制文件路径。只用标准库。
+
+数据目录（配置/录制/结果/日志）必须持久化，不能放在 PyInstaller
+onefile 的临时解压目录 _MEIPASS 里（程序一关就清空）。
+所以：Windows 用 %APPDATA%\\IM-Mover\\data，其他系统用
+~/.local/share/im-mover/data；打包内自带的文件（dws.exe 等）
+才从 _MEIPASS / vendor/ 里找。
+"""
 from __future__ import annotations
 
 import json
 import os
 import shutil
+import sys
 from datetime import datetime
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(BASE_DIR, "data")
+
+
+def _user_data_dir() -> str:
+    if sys.platform.startswith("win"):
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            return os.path.join(appdata, "IM-Mover", "data")
+    home = os.path.expanduser("~")
+    return os.path.join(home, ".local", "share", "im-mover", "data")
+
+
+DATA_DIR = _user_data_dir()
 RECORDINGS_DIR = os.path.join(DATA_DIR, "recordings")
 LOGS_DIR = os.path.join(DATA_DIR, "logs")
 RESULTS_PATH = os.path.join(DATA_DIR, "results.jsonl")
 RECORDING_PATH = os.path.join(DATA_DIR, "recording.json")
+CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
 SENT_LOG_PATH = os.path.join(DATA_DIR, "sent.log")
 APP_LOG_PATH = os.path.join(LOGS_DIR, "app.log")
+
+
+def bundled_path(name: str) -> str:
+    """打包内自带的文件（如 dws.exe）：先找 _MEIPASS，再找 vendor/。"""
+    if hasattr(sys, "_MEIPASS"):
+        p = os.path.join(sys._MEIPASS, name)
+        if os.path.exists(p):
+            return p
+    return os.path.join(BASE_DIR, "vendor", name)
 
 
 def ensure_dirs() -> None:

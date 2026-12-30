@@ -227,6 +227,7 @@ class App(tk.Tk):
             ("search_person", "搜索指定人员："),
             ("dingtalk_group", "钉钉群名："),
             ("at_phones", "@ 手机号（逗号分隔）："),
+            ("dws_extra_args", "@ 参数（核实后填，如 --at-users {user_ids}）："),
             ("delay_min_ms", "发送间隔下限 ms："),
             ("delay_max_ms", "发送间隔上限 ms："),
             ("batch_size", "每批条数："),
@@ -238,7 +239,7 @@ class App(tk.Tk):
             ent.grid(row=i, column=1, sticky="w", padx=6, pady=3)
             val = getattr(self.cfg, key)
             if isinstance(val, list):
-                val = ",".join(val)
+                val = " ".join(val) if key == "dws_extra_args" else ",".join(val)
             ent.insert(0, str(val))
             self.entries[key] = ent
         self.dry_var = tk.BooleanVar(value=self.cfg.dry_run)
@@ -257,6 +258,8 @@ class App(tk.Tk):
             v = ent.get().strip()
             if key == "at_phones":
                 setattr(self.cfg, key, [p.strip() for p in v.split(",") if p.strip()])
+            elif key == "dws_extra_args":
+                setattr(self.cfg, key, v.split() if v else [])
             elif key in ("delay_min_ms", "delay_max_ms", "batch_size"):
                 try:
                     setattr(self.cfg, key, int(v))
@@ -321,6 +324,8 @@ class App(tk.Tk):
                     driver.wait(step["wait_ms"])
                 elif t == "scroll":
                     driver.scroll(step["amount"])
+                    new_in_page = ext.note_page_boundary()
+                    self.log(f"  翻页：自上次翻页新增 {new_in_page} 条")
                     if ext.is_finished():
                         self.log("连续 2 页无新条目，判定已到底，提前停止。")
                         break
@@ -352,8 +357,37 @@ class App(tk.Tk):
         sender = DwsSender(dws_path=self.cfg.dws_path, dry_run=self.cfg.dry_run,
                            delay_min_ms=self.cfg.delay_min_ms,
                            delay_max_ms=self.cfg.delay_max_ms, on_log=self.log)
+        # @ 接线：先把手机号解析成 userId，再按配置里核实过的 @ 参数拼进去。
+        # 未核实 @ 参数时明确警告：这次发送将不带 @，只发正文。
+        extra_args = None
+        if self.cfg.at_phones:
+            user_ids = list(self.cfg.at_user_ids or [])
+            if not self.cfg.dry_run:
+                for phone in self.cfg.at_phones:
+                    uid = sender.resolve_phone(phone)
+                    if uid and uid not in user_ids:
+                        user_ids.append(uid)
+                if user_ids and user_ids != list(self.cfg.at_user_ids or []):
+                    self.cfg.at_user_ids = user_ids
+                    save_config(self.cfg)
+            if self.cfg.dws_extra_args:
+                joined = ",".join(user_ids)
+                extra_args = [a.replace("{user_ids}", joined).replace(
+                    "{phones}", ",".join(self.cfg.at_phones)) for a in self.cfg.dws_extra_args]
+                self.log(f"@ 参数已拼入：{extra_args}（userIds={joined or '未解析'}）")
+            else:
+                self.log("警告：填了 @ 手机号，但未在配置里填核实过的 @ 参数，"
+                         "本次发送将不带 @。请先跑 dws chat +send-to-group --help 核实参数名。")
+                messagebox.showwarning(
+                    "@ 未接通",
+                    "你填了 @ 手机号，但还没填核实过的 @ 参数（配置页“@ 参数”一栏）。\n"
+                    "这次发送将只发正文，不会真正 @ 到人。\n"
+                    "请先在命令行跑 dws chat +send-to-group --help 核实参数名，\n"
+                    "再填进配置页，例如：--at-users {user_ids}")
         self.log(f"开始发送：共 {len(items)} 条，已发跳过 {len(sent_keys)} 条，dry_run={self.cfg.dry_run}")
-        stat = sender.send_batch(self.cfg.dingtalk_group, items, already_sent_keys=sent_keys)
+        stat = sender.send_batch(self.cfg.dingtalk_group, items,
+                                 extra_args=extra_args, already_sent_keys=sent_keys,
+                                 batch_size=self.cfg.batch_size)
         # 把本次成功的结果写回 results.jsonl 的 sent 标记（仅非 dry-run）
         if not self.cfg.dry_run and stat["sent_keys"]:
             import json as _json

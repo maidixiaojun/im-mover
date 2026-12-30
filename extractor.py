@@ -44,6 +44,22 @@ class Extractor:
         self.seen: set[str] = set()
         self._load_seen()
         self.empty_pages_in_row = 0  # 连续空页计数
+        self._new_since_page_boundary = 0
+
+    def note_page_boundary(self) -> int:
+        """翻页时调用：统计自上次翻页以来新增条数，更新连续空页计数。
+
+        运行页回放用的是 add_raw() 而不是 add_page()，所以必须在
+        scroll 步骤处显式调这个方法，否则 is_finished() 永远不会变真。
+        返回自上次翻页以来的新增数。
+        """
+        n = self._new_since_page_boundary
+        self._new_since_page_boundary = 0
+        if n == 0:
+            self.empty_pages_in_row += 1
+        else:
+            self.empty_pages_in_row = 0
+        return n
 
     def _load_seen(self) -> None:
         if not os.path.exists(self.results_path):
@@ -73,6 +89,7 @@ class Extractor:
         if key in self.seen:
             return False
         self.seen.add(key)
+        self._new_since_page_boundary += 1
         append_jsonl(self.results_path, {
             "key": key, "sender": sender, "sent_at": sent_at,
             "text": text, "sent": False, "sent_open_task_id": "",
